@@ -411,7 +411,7 @@ func (q *Queue) DispatchInTransaction(ctx context.Context, job any) (JobID, erro
 		// The savepoint checks that ctx can still do transactional work. A fake
 		// records only when the transaction would make the job visible.
 		err := db.Transaction(ctx, func(ctx context.Context) error {
-			return db.AfterCommit(ctx, func(context.Context) error {
+			return db.AfterCommit(scope.DatabaseCommitObserver{Context: ctx}, func(context.Context) error {
 				q.record(recorder, out, delay)
 				return nil
 			})

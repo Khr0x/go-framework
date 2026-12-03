@@ -803,6 +803,35 @@ func TestDispatchInTransactionRecordsFakedJobsAtCommit(t *testing.T) {
 	})
 }
 
+func TestDispatchInTransactionRecordsFakedJobsWhenAnAfterCommitCallbackFails(t *testing.T) {
+	eachQueueDatabase(t, func(t *testing.T, client *laraveltest.Client, _ *db.DB) {
+		fake := queuetest.New(client)
+		failed := errors.New("the first after-commit callback failed")
+		var laterRan bool
+		err := db.Transaction(client.Context(), func(ctx context.Context) error {
+			if err := db.AfterCommit(ctx, func(context.Context) error { return failed }); err != nil {
+				return err
+			}
+			if _, err := queue.DispatchInTransaction(ctx, noteJob{Note: "committed"}); err != nil {
+				return err
+			}
+			return db.AfterCommit(ctx, func(context.Context) error {
+				laterRan = true
+				return nil
+			})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		client.AssertReported(failed)
+		if laterRan {
+			t.Error("a later AfterCommit callback ran after an earlier one failed")
+		}
+		fake.AssertPushedTimes[noteJob](1)
+		fake.AssertPushed(func(job queuetest.Job[noteJob]) bool { return job.Job.Note == "committed" })
+	})
+}
+
 func TestDelayedBulkJobsWaitOutTheirDelay(t *testing.T) {
 	eachQueueDatabase(t, func(t *testing.T, client *laraveltest.Client, conn *db.DB) {
 		key := noteKey(t)
